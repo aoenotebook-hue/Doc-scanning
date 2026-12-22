@@ -102,8 +102,14 @@ fi
 # settings live in the untracked ios/Flutter/Local.xcconfig, so they never block this).
 # If the new code fails to build, go back to the previous version so renewal still works.
 OLD="$(git rev-parse HEAD)"
-if [ -n "$(git status --porcelain)" ]; then
-  echo "Local changes present: not updating the code (see docs/USER_GUIDE.md, 'Automatic updates')."
+# `flutter pub get` rewrites pubspec.lock when this Mac's Flutter differs from the one that
+# wrote it, and Xcode drops untracked files such as Package.resolved. Neither is a user edit,
+# so restore the first and ignore the second; otherwise every run would block its own updates.
+git checkout -q -- pubspec.lock
+CHANGED="$(git status --porcelain --untracked-files=no)"
+if [ -n "$CHANGED" ]; then
+  echo "Local changes present: not updating the code (see docs/USER_GUIDE.md, 'Automatic updates'). Changed files:"
+  echo "$CHANGED"
 elif [ "$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then
   echo "Not on main: not updating the code."
 elif git fetch -q origin 2>/dev/null; then
