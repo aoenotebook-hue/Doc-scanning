@@ -41,7 +41,7 @@ ios/ShareExtension/                               Share Extension (images → Ap
 
 ## Setup
 
-Prerequisites: Flutter 3.41+ stable; Android Studio / Android SDK with Java 17; for iOS, a Mac with Xcode and CocoaPods.
+Prerequisites: Flutter 3.41+ stable; Android Studio / Android SDK with Java 21; for iOS, a Mac with Xcode and CocoaPods.
 
 ```sh
 flutter pub get
