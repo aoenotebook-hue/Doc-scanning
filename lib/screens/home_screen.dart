@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../app_strings.dart';
@@ -15,9 +16,40 @@ import 'settings_screen.dart';
 class HomeScreen extends StatefulWidget { const HomeScreen({required this.settings, super.key}); final AppSettings settings; @override State<HomeScreen> createState() => _HomeScreenState(); }
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final store = DraftStore(); List<DocumentDraft> drafts = []; bool loading = true; bool _importingShared = false;
-  @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); unawaited(_load()); unawaited(_shared()); }
-  @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState state) { if (state == AppLifecycleState.resumed) unawaited(_shared()); }
+  final _platform = PlatformBridge();
+  bool _renewalOpen = false;
+  @override void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+    unawaited(_shared());
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _platform.listenForRenewalReminder(() => unawaited(_checkRenewal()));
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_checkRenewal()));
+    }
+  }
+  @override void dispose() {
+    if (defaultTargetPlatform == TargetPlatform.iOS) _platform.listenForRenewalReminder(null);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(_shared());
+    if (defaultTargetPlatform == TargetPlatform.iOS) unawaited(_checkRenewal());
+  }
+
+  Future<void> _checkRenewal() async {
+    final tapped = await _platform.checkExpiryReminder();
+    if (!tapped || !mounted || _renewalOpen) return;
+    _renewalOpen = true;
+    try {
+      await Navigator.push<void>(context, MaterialPageRoute(builder: (_) =>
+          SettingsScreen(settings: widget.settings, renewalOnly: true)));
+    } finally {
+      _renewalOpen = false;
+    }
+  }
   Future<void> _load() async {
     final all = await store.loadAll();
     // A draft left without pages (e.g. every page deleted) is discarded rather than listed.

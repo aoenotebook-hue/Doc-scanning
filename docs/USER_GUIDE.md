@@ -80,41 +80,61 @@ to **Make a document** or **Read QR code**.
 * **"No QR code found"** — crop the image closer to the code and try again.
 * **Nothing saved** — you cancelled the folder picker; the document is still in the app.
 
-## Automatic weekly renewal (free Apple ID, Mac)
+## Automatic renewal on iPhone with a free Apple ID
 
-A free Apple ID stops the app after 7 days. On the Mac you installed it from:
+Apple's Personal Team profiles expire seven days after issuance. Renewing requires a signed
+build from a Mac. [Apple's Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 
-```sh
-cd ~/Doc-scanning
-./scripts/install-auto-renew.sh
-```
+1. Keep your existing signing team and bundle ID in the Mac's local build settings. If needed,
+   run `./scripts/setup-local-signing.sh TEAM_ID BUNDLE_ID` with the values you already use.
+2. Pair your iPhone with Xcode and sign in to your Apple ID under **Xcode → Settings → Accounts**.
+3. From the project folder, run `flutter pub get` and `./scripts/install-auto-renew.sh`.
+   If you have several paired iPhones, use
+   `DEVICE="Your iPhone name" ./scripts/install-auto-renew.sh` to pin the schedule and shortcut.
+4. Keep the Mac awake and logged in. Connect the iPhone by USB or use the same Wi-Fi network
+   with wireless device connections enabled in Xcode. Unlock the iPhone if the installer asks.
 
-The Mac then checks every 3 hours (and each time you log in). When the last successful renewal is 3 or more days old, it rebuilds the app and reinstalls it on your iPhone, which restarts the 7 days. If the iPhone can't be reached, it simply tries again 3 hours later, so the Mac and iPhone only need to be together (Mac awake, iPhone unlocked on the same Wi-Fi or on the cable) once within about 4 days. Your documents are kept.
+The Mac checks at login and hourly while awake. With four days or less remaining, it asks Xcode
+for a fresh profile and installs the app over the existing copy. The script reports the actual
+expiry after Xcode confirms the installation. If a run fails, the Mac retries at the next check.
+The renewal uses your current checkout. To update the app code, update your checkout separately
+and run `flutter pub get` before building.
 
-If you installed an earlier version of the schedule (Sunday and Thursday at 12:00), run `./scripts/install-auto-renew.sh` again to switch to this one.
+### Renew manually or diagnose a failed run
 
-* The Mac must be on, awake and logged in, and the iPhone unlocked and connected (cable, or the same Wi-Fi with **Show this iPhone when on Wi-Fi** ticked in Finder).
-* If the iPhone can't be reached, the script retries for about 2 minutes (a sleeping iPhone needs a moment to wake), then tries again at the next run. You only get a notification once the last renewal is 5 or more days old.
-* **Test wireless first:** unplug the cable, keep the iPhone unlocked on the same Wi-Fi, and run `./scripts/renew-ios.sh --check`. It only looks for the iPhone (no build) and says whether renewal will work without the cable.
-* If macOS asks whether Terminal may find devices on your local network, choose **Allow** (System Settings → Privacy & Security → Local Network).
-* Test it now: `./scripts/renew-ios.sh` (log: `~/Library/Logs/scan-and-open-renew.log`).
-* Several iPhones connected? `DEVICE="Your iPhone name" ./scripts/renew-ios.sh`.
-* **"Xcode is not signed in to your Apple ID":** Xcode sometimes signs your Apple ID out (for example after a password change or a macOS update), and the renewal cannot sign the app without it. Open **Xcode → Settings → Accounts**, click **+**, add your Apple ID, then run `./scripts/renew-ios.sh`.
-* Check the schedule is installed: `launchctl list | grep scanandopen` should print one line. If it prints nothing, run `./scripts/install-auto-renew.sh`.
-* Turn it off: `./scripts/install-auto-renew.sh --uninstall`.
+- In **Scan & Open → Settings → App renewal**, turn on **Expiration reminder**
+  and allow iPhone notifications. The reminder is scheduled three days before
+  expiration. Open Scan & Open after a renewal to schedule the next reminder.
+- On iPhone, **Scan & Open → Settings → Renew on Mac** runs a shortcut named
+  **Renew Scan & Open**. After setup, you can also run it directly from Shortcuts
+  or the Home Screen, including when Scan & Open has expired.
+- In Finder, open your home folder's **Applications** folder and double-click
+  **Renew Scan & Open**. You can also run `./scripts/renew-ios.sh`.
+- Use `./scripts/renew-ios.sh --check` to test the connection and
+  `./scripts/renew-ios.sh --prepare` to build and verify the expiry without installing.
+- If Xcode cannot sign the build, check your account in **Xcode → Settings → Accounts** and
+  review `~/Library/Logs/scan-and-open-renew.log`.
+- Run `./scripts/install-auto-renew.sh --uninstall` to remove the schedule. The Finder
+  shortcut stays available for manual renewal.
 
-### Automatic updates
+### Set up the iPhone renewal button
 
-Each scheduled run also downloads the newest version of the app from GitHub (`main`) before it rebuilds, so improvements reach your iPhone automatically. If a new version fails to build, the script goes back to the previous version, still renews it, remembers the bad version so it doesn't retry it every run, and you get a notification. It picks up the next newer version automatically.
+1. Keep the hourly renewal job enabled on the Mac. In **System Settings → General →
+   Sharing → Remote Login**, choose **Only these users** and allow the Mac account
+   that runs the renewal job. The iPhone and Mac should be on the same local network.
+   [Apple’s Remote Login instructions](https://support.apple.com/guide/mac-help/mchlp1066/mac)
+2. On the iPhone, create a shortcut named exactly **Renew Scan & Open**. Add
+   **Run Script over SSH**. Enter the Mac address and username shown under **Remote
+   Login** and configure authentication in Shortcuts.
+3. Use this script, replacing the path if you keep the checkout somewhere else.
 
-This only works while the code folder has **no local edits**. Keep your personal signing settings in a separate file that Git ignores:
+   ```sh
+   /bin/bash "$HOME/Doc-scanning/scripts/renew-ios.sh" --request
+   ```
 
-```sh
-cd ~/Doc-scanning
-git stash              # sets aside your old edit to the project file
-git pull origin main
-git stash drop         # you don't need that old edit any more
-./scripts/setup-local-signing.sh C579R8WY72 com.admin.scanandopen2026
-```
+4. Add **Show Result** to see whether the Mac accepted the request. The Mac’s
+   renewal notification and log report the outcome of signing and installation.
+   Keep the iPhone reachable until installation finishes.
 
-Use your own Team ID and bundle identifier. After this, `git status` should show nothing changed and `git pull` works with no conflicts. Check the next renewal in `~/Library/Logs/scan-and-open-renew.log`; a line such as `Updated code: abc1234 -> def5678` means an update was installed.
+Apple Developer Program membership offers distribution options such as the App Store.
+Distribution through the App Store avoids weekly Personal Team renewal.

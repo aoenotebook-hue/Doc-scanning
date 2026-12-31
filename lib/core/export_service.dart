@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'image_pipeline.dart';
 import 'models.dart';
+import 'processing_image.dart';
 
 /// A generated file in temporary storage. It is not "saved" until the user's chosen
 /// destination accepts it.
@@ -58,7 +59,7 @@ class ExportService {
         final pdf = pw.Document(compress: true);
         for (var i = 0; i < pages.length; i++) {
           // Pages render one at a time in an isolate; only the encoded page returns.
-          final page = pages[i]; final rendered = await Isolate.run(() => ImagePipeline.renderPage(page, options));
+          final rendered = await _render(pages[i], options);
           final format = switch (options.pageSize) {
             PageSize.a4 => PdfPageFormat.a4, PageSize.letter => PdfPageFormat.letter,
             // Fit-image pages match the image at the chosen DPI so physical size stays sensible.
@@ -69,14 +70,14 @@ class ExportService {
         }
         await output.writeAsBytes(await pdf.save(), flush: true);
       } else if (pages.length == 1) {
-        final page = pages.single; final rendered = await Isolate.run(() => ImagePipeline.renderPage(page, options));
+        final rendered = await _render(pages.single, options);
         onProgress?.call(1, 1);
         await output.writeAsBytes(rendered.bytes, flush: true);
       } else {
         // A ZIP makes every page explicit, so no share target can silently drop pages.
         final archive = Archive();
         for (var i = 0; i < pages.length; i++) {
-          final page = pages[i]; final bytes = (await Isolate.run(() => ImagePipeline.renderPage(page, options))).bytes;
+          final bytes = (await _render(pages[i], options)).bytes;
           archive.addFile(ArchiveFile('page_${(i + 1).toString().padLeft(3, '0')}.${options.format.name}', bytes.length, bytes));
           onProgress?.call(i + 1, pages.length);
         }
@@ -90,6 +91,13 @@ class ExportService {
     }
     return GeneratedExport(output.path, await output.length(), mimeFor(ext), name);
   }
+
+  static Future<RenderedPage> _render(DocumentPage page, ExportOptions options) =>
+      withProcessingImage(page.originalPath, (path) =>
+          _renderInIsolate(page.copyWith(originalPath: path), options));
+
+  static Future<RenderedPage> _renderInIsolate(DocumentPage page, ExportOptions options) =>
+      Isolate.run(() => ImagePipeline.renderPage(page, options));
 
   /// A filename safe for every destination: no path separators or reserved characters.
   static String safeFilename(String input, String ext) {
