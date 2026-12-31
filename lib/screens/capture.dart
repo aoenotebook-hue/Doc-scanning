@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,25 +21,55 @@ class Captured {
 /// Opens the native document scanner (edge detection, auto crop, manual corners).
 /// If it is unavailable, offers a plain camera photo or import instead.
 Future<Captured> scanDocument(BuildContext context, {bool single = false}) async {
-  try {
-    final paths = await PlatformBridge().scanDocument();
-    return Captured(single ? paths.take(1).toList() : paths, temporary: true);
-  } on PlatformException {
-    if (!context.mounted) return const Captured([]);
-    final s = S.of(context);
-    final choice = await showDialog<String>(context: context, builder: (c) => AlertDialog(
-      title: Text(s.t('Document scanner unavailable', 'ใช้ตัวสแกนเอกสารไม่ได้')),
-      content: Text(s.t('You can take a regular photo and adjust the corners yourself, or import an existing image.', 'คุณสามารถถ่ายภาพปกติแล้วปรับมุมเอง หรือนำเข้ารูปภาพที่มีอยู่')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: Text(MaterialLocalizations.of(c).cancelButtonLabel)),
-        TextButton(onPressed: () => Navigator.pop(c, 'import'), child: Text(s.t('Import', 'นำเข้า'))),
-        FilledButton(onPressed: () => Navigator.pop(c, 'photo'), child: Text(s.t('Take photo', 'ถ่ายภาพ'))),
-      ]));
-    if (!context.mounted) return const Captured([]);
-    if (choice == 'photo') return takePhoto(context);
-    if (choice == 'import') return importImages(context, single: single);
-    return const Captured([]);
+  while (context.mounted) {
+    try {
+      final paths = await PlatformBridge().scanDocument();
+      if (single) {
+        for (final path in paths.skip(1)) {
+          try {
+            await File(path).delete();
+          } on FileSystemException {
+            // The OS can reclaim the temporary file.
+          }
+        }
+      }
+      return Captured(single ? paths.take(1).toList() : paths, temporary: true);
+    } on PlatformException catch (error) {
+      if (!context.mounted) break;
+      if (error.code != 'SCAN_SAVE') return _scanFallback(context, single: single);
+      final s = S.of(context);
+      final retry = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(s.t('Scan couldn’t be saved', 'บันทึกเอกสารที่สแกนไม่ได้')),
+          content: Text(s.t('Check available storage, then scan the pages again.', 'ตรวจสอบพื้นที่ว่าง แล้วสแกนเอกสารอีกครั้ง')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(MaterialLocalizations.of(c).cancelButtonLabel)),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(s.t('Scan again', 'สแกนอีกครั้ง'))),
+          ],
+        ),
+      );
+      if (retry != true) break;
+    }
   }
+  return const Captured([]);
+}
+
+Future<Captured> _scanFallback(BuildContext context, {required bool single}) async {
+  if (!context.mounted) return const Captured([]);
+  final s = S.of(context);
+  final choice = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+    title: Text(s.t('Document scanner unavailable', 'ใช้ตัวสแกนเอกสารไม่ได้')),
+    content: Text(s.t('You can take a regular photo and adjust the corners yourself, or import an existing image.', 'คุณสามารถถ่ายภาพปกติแล้วปรับมุมเอง หรือนำเข้ารูปภาพที่มีอยู่')),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: Text(MaterialLocalizations.of(c).cancelButtonLabel)),
+      TextButton(onPressed: () => Navigator.pop(c, 'import'), child: Text(s.t('Import', 'นำเข้า'))),
+      FilledButton(onPressed: () => Navigator.pop(c, 'photo'), child: Text(s.t('Take photo', 'ถ่ายภาพ'))),
+    ]));
+  if (!context.mounted) return const Captured([]);
+  if (choice == 'photo') return takePhoto(context);
+  if (choice == 'import') return importImages(context, single: single);
+  return const Captured([]);
 }
 
 /// Manual capture: a regular camera photo, followed by manual corner adjustment.
