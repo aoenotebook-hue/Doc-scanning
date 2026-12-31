@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'  # AGP 9.3's lint calls Java 21 APIs and crashes on 17
       # Installed with git: flutter-action pulls in an unpinned cache action.
       - name: Install Flutter
         run: |
